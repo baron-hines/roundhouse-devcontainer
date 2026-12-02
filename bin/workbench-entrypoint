@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Makes sure the cache and workspace dirs exist and belong to the user, then
+# runs the command. A named volume starts with the image's ownership; a host
+# folder mounted in place of one may not.
+set -euo pipefail
+for d in /workspace /cache /cache/cargo /cache/gems /cache/tmp /cache/target /cache/locks; do
+  mkdir -p "$d" 2>/dev/null || sudo mkdir -p "$d"
+  [ -w "$d" ] || sudo chown "$(id -u):$(id -g)" "$d"
+done
+exec "$@"

@@ -1,0 +1,78 @@
+name: images
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: pip install -q pytest && python -m pytest -q scripts
+      - run: shellcheck bin/workbench bin/workbench-entrypoint images/install/*.sh scripts/build
+      - name: sync_versions.py still reads roundhouse main
+        run: python scripts/sync_versions.py --no-resolve --out /tmp/pins.env >/dev/null
+
+  # Base first, so every variant starts from its cache instead of rebuilding it.
+  base:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps: &build
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af >/dev/null
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Versions
+        run: grep -v '^#' versions.env | grep . >> "$GITHUB_ENV"
+      - name: Build
+        uses: docker/bake-action@v6
+        env:
+          SHA: ${{ github.sha }}
+        with:
+          source: .
+          targets: ${{ matrix.target || 'base' }}
+          load: true
+          set: |
+            base.cache-from=type=gha,scope=base
+            ${{ matrix.target && format('{0}.cache-from=type=gha,scope={0}', matrix.target) || '' }}
+            ${{ !matrix.target && 'base.cache-to=type=gha,scope=base,mode=max' || format('{0}.cache-to=type=gha,scope={0},mode=max', matrix.target) }}
+      - name: Toolchains answer
+        run: docker run --rm "$IMAGE:${{ matrix.target || 'base' }}" workbench doctor
+      - name: Push
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          t=${{ matrix.target || 'base' }}
+          docker push "$IMAGE:$t"
+          docker push "$IMAGE:$t-${{ github.sha }}"
+
+  variants:
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [go, python, elixir, crystal, jvm, dotnet, swift, all]
+    steps: *build

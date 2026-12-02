@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# workbench: small helpers inside the dev container.
+#
+#   workbench doctor                 versions of every toolchain in this image
+#   workbench clone <url> [dir]      clone into /workspace, borrowing objects
+#                                    from $WORKBENCH_REFERENCE/<name>.git if set
+#   workbench exec --lock <name> -- <command...>
+#                                    run a command holding /cache/locks/<name>.lock,
+#                                    so two writers of one cache never overlap
+#   workbench services               which of redis, postgres and mongo answer
+#   workbench clean [--days N] [--max-gb N] [--yes]
+#                                    remove old Cargo build output; a dry run
+#                                    that lists what it would remove unless --yes
+set -euo pipefail
+
+die() { echo "workbench: $*" >&2; exit 2; }
+
+doctor() {
+  local tool
+  for tool in "rustc --version" "cargo --version" "cargo-nextest --version" "ruby --version" \
+              "gem --version" "bundle --version" "spinel --version" "node --version" \
+              "go version" "python3 --version" "uv --version" "erl -noshell -eval 'io:format(\"OTP ~s~n\",[erlang:system_info(otp_release)]),halt().'" \
+              "elixir --version" "crystal --version" "java -version" "gradle --version -q" \
+              "jruby --version" "dotnet --version" "swift --version"; do
+    local cmd=${tool%% *}
+    if command -v "$cmd" >/dev/null 2>&1; then
+      printf '%-14s %s\n' "$cmd" "$(eval "$tool" 2>&1 | grep -m1 -v '^\s*$' || true)"
+    else
+      printf '%-14s %s\n' "$cmd" "-"
+    fi
+  done
+}
+
+clone() {
+  local url=${1:?usage: workbench clone <url> [dir]} dir=${2:-}
+  local name
+  name=$(basename "${url%.git}")
+  dir=${dir:-/workspace/$name}
+  [ -e "$dir" ] && die "$dir already exists"
+  local ref=()
+  if [ -n "${WORKBENCH_REFERENCE:-}" ] && [ -d "$WORKBENCH_REFERENCE/$name.git" ]; then
+    ref=(--reference-if-able "$WORKBENCH_REFERENCE/$name.git" --dissociate)
+  fi
+  git clone "${ref[@]}" "$url" "$dir"
+}
+
+lock_exec() {
+  [ "${1:-}" = --lock ] || die "usage: workbench exec --lock <name> -- <command...>"
+  local name=${2:?usage: workbench exec --lock <name> -- <command...>}
+  [[ $name =~ ^[a-z0-9-]+$ ]] || die "lock name must be lowercase letters, digits or -"
+  shift 2
+  [ "${1:-}" = -- ] && shift
+  [ $# -gt 0 ] || die "no command"
+  mkdir -p /cache/locks
+  exec flock "/cache/locks/$name.lock" "$@"
+}
+
+services() {
+  local ok=0
+  check() { printf '%-9s ' "$1"; if timeout 3 bash -c "$2" >/dev/null 2>&1; then echo up; else echo "not running"; ok=1; fi; }
+  check redis "</dev/tcp/${REDIS_HOST:-redis}/6379"
+  check postgres "</dev/tcp/${PGHOST:-postgres}/5432"
+  check mongo "</dev/tcp/${MONGO_HOST:-mongo}/27017"
+  return $ok
+}
+
+clean() {
+  local days=14 max_gb=100 yes=0
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --days) days=$2; shift 2 ;;
+      --max-gb) max_gb=$2; shift 2 ;;
+      --yes) yes=1; shift ;;
+      *) die "unknown option $1" ;;
+    esac
+  done
+  # Cargo build output: /workspace/<repo>/target and /cache/target/<consumer>/<repo>.
+  local dirs=()
+  mapfile -t dirs < <(find /workspace -mindepth 2 -maxdepth 2 -name target -type d 2>/dev/null
+                      find /cache/target -mindepth 2 -maxdepth 2 -type d 2>/dev/null)
+  local remove=() keep=() d
+  for d in "${dirs[@]}"; do
+    [ -n "$d" ] || continue
+    if [ -n "$(find "$d" -maxdepth 0 -mtime +"$days")" ]; then remove+=("$d"); else keep+=("$d"); fi
+  done
+  # Then the oldest of what's left, until the rest fits in max_gb.
+  local total=0 sizes=() line
+  if [ ${#keep[@]} -gt 0 ]; then
+    while read -r line; do sizes+=("$line"); done < <(
+      for d in "${keep[@]}"; do printf '%s %s %s\n' "$(stat -c %Y "$d")" "$(du -sk "$d" | cut -f1)" "$d"; done | sort -n)
+    for line in "${sizes[@]}"; do total=$((total + $(echo "$line" | cut -d' ' -f2))); done
+    for line in "${sizes[@]}"; do
+      [ "$total" -le $((max_gb * 1024 * 1024)) ] && break
+      remove+=("$(echo "$line" | cut -d' ' -f3-)")
+      total=$((total - $(echo "$line" | cut -d' ' -f2)))
+    done
+  fi
+  if [ ${#remove[@]} -eq 0 ]; then echo "nothing to remove"; return 0; fi
+  for d in "${remove[@]}"; do
+    if [ $yes = 1 ]; then echo "removing $d"; rm -rf "$d"; else echo "would remove $d ($(du -sh "$d" | cut -f1))"; fi
+  done
+  [ $yes = 1 ] || echo "dry run: add --yes to remove these"
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case $cmd in
+  doctor) doctor ;;
+  clone) clone "$@" ;;
+  exec) lock_exec "$@" ;;
+  services) services ;;
+  clean) clean "$@" ;;
+  ""|-h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command $cmd (try: workbench help)" ;;
+esac

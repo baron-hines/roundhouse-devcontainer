@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Installs the base image's toolchains. Runs as root during the image build,
+# with the versions from versions.env in the environment.
+set -euo pipefail
+: "${RUST_TOOLCHAIN:?}" "${RUBY_VERSION:?}" "${NODE_VERSION:?}" "${SPINEL_COMMIT:?}"
+: "${RAILS_VERSION:?}" "${SEQUEL_VERSION:?}"
+[ "$(dpkg --print-architecture)" = amd64 ] || { echo "only amd64 is built" >&2; exit 1; }
+jobs=$(nproc)
+work=$(mktemp -d)
+
+# Node, for the TypeScript lane and JavaScript tooling.
+curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+  | tar -xJ -C /usr/local --strip-components=1 --exclude CHANGELOG.md --exclude README.md --exclude LICENSE
+
+# MRI Ruby, built by ruby-build into /usr/local.
+git clone -q --depth 1 https://github.com/rbenv/ruby-build.git "$work/ruby-build"
+RUBY_CONFIGURE_OPTS=--disable-install-doc MAKE_OPTS="-j$jobs" \
+  "$work/ruby-build/bin/ruby-build" "$RUBY_VERSION" /usr/local
+# The default suite's gems (roundhouse docs/development/README.md), in the image's
+# own gem dir, which stays on the path when GEM_HOME points at /cache/gems.
+gem install --no-document "rails:$RAILS_VERSION" "activerecord:$RAILS_VERSION" "sequel:$SEQUEL_VERSION" \
+  rails-html-sanitizer sqlite3 bcrypt rack minitest rake bundler
+
+# Rust through rustup. The toolchain Roundhouse pins is installed; a checkout
+# that pins another one has rustup fetch it into /opt/rustup at first use.
+export RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo
+curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
+  --default-toolchain "$RUST_TOOLCHAIN" --component rustfmt --component clippy
+curl -fsSL https://get.nexte.st/latest/linux | tar -xz -C /usr/local/bin
+
+# Spinel, at the commit Roundhouse's CI was tracking when versions.env was written.
+git clone -q https://github.com/matz/spinel.git "$work/spinel"
+git -C "$work/spinel" checkout -q "$SPINEL_COMMIT"
+make -C "$work/spinel" deps
+make -C "$work/spinel" -j"$jobs" all
+make -C "$work/spinel" install PREFIX=/usr/local
+
+rm -rf "$work"
+ruby --version; node --version; /opt/cargo/bin/rustc --version; cargo-nextest --version; spinel --version || true

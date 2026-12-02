@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Builds images with the versions in versions.env.
+#   scripts/build                  every image, loaded into the local Docker
+#   scripts/build base go          just those
+#   scripts/build --push all       extra flags go to `docker buildx bake`
+set -euo pipefail
+cd "$(dirname "$0")/.."
+set -a
+# shellcheck source=/dev/null
+. ./versions.env
+set +a
+flags=() targets=()
+for a in "$@"; do case $a in -*) flags+=("$a") ;; *) targets+=("$a") ;; esac; done
+[[ " ${flags[*]} " == *" --push "* ]] || flags+=(--load)
+exec docker buildx bake "${flags[@]}" "${targets[@]}"

@@ -1,0 +1,16 @@
+{
+  // Opens the dev container from compose.yaml in VS Code or Codespaces.
+  // Add the databases you need with COMPOSE_PROFILES in a .env file
+  // beside compose.yaml, for example COMPOSE_PROFILES=redis,mongo.
+  "name": "Roundhouse",
+  "dockerComposeFile": ["../compose.yaml"],
+  "service": "workbench",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "dev",
+  "shutdownAction": "none",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer", "Shopify.ruby-lsp"]
+    }
+  }
+}

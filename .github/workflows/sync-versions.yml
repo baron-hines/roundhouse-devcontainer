@@ -1,0 +1,39 @@
+name: sync-versions
+
+# Daily: follow Roundhouse's toolchain pins and Spinel's master. Opens or
+# updates one PR, then starts the images workflow on its branch, since a PR
+# made with GITHUB_TOKEN doesn't start workflows by itself.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python scripts/sync_versions.py
+      - id: pr
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: sync-versions
+          commit-message: Follow Roundhouse's toolchain versions
+          title: Follow Roundhouse's toolchain versions
+          body: |
+            `scripts/sync_versions.py` found new versions in roundhouse-rb/roundhouse `main`
+            (rust-toolchain.toml, .ruby-version, ci.yml) or a new matz/spinel master commit.
+            Merging rebuilds and publishes every image.
+          delete-branch: true
+      - if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
+        run: gh workflow run images.yml --ref sync-versions
+        env:
+          GH_TOKEN: ${{ github.token }}

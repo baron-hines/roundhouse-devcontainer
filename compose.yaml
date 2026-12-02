@@ -1,0 +1,70 @@
+# The dev container and the databases Roundhouse's tests talk to.
+#
+#   docker compose up -d                          the dev container alone
+#   docker compose --profile redis --profile mongo up -d   with Redis and MongoDB
+#   docker compose exec workbench bash            a shell inside it
+#
+# Nothing is published on the host: the services are only reachable from the
+# dev container, by name. Everything that should outlive the container is in a
+# named volume. Settings come from the environment or a .env file beside this
+# one (see .env.example).
+name: ${WORKBENCH_PROJECT:-roundhouse}
+
+services:
+  workbench:
+    image: ${WORKBENCH_IMAGE:-ghcr.io/baron-hines/roundhouse-devcontainer}:${WORKBENCH_TAG:-all}
+    init: true
+    hostname: workbench
+    cpus: ${WORKBENCH_CPUS:-4}
+    mem_limit: ${WORKBENCH_MEMORY:-8g}
+    environment:
+      CARGO_BUILD_JOBS: ${WORKBENCH_CPUS:-4}
+      WORKBENCH_REFERENCE: ${WORKBENCH_REFERENCE_IN_CONTAINER:-}
+      REDIS_HOST: redis
+      REDIS_URL: redis://redis:6379
+      # Not DATABASE_URL: Rails would use it for every app, including the
+      # fixtures `rails new` makes. Set it on the command that needs it:
+      #   DATABASE_URL=postgres://postgres@postgres:5432/postgres cargo test ...
+      PGHOST: postgres
+      PGUSER: postgres
+      MONGO_HOST: mongo
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+    volumes:
+      - workspace:/workspace
+      - cache:/cache
+
+  redis:
+    profiles: [redis]
+    image: redis:7.4
+    volumes:
+      - redis-data:/data
+
+  postgres:
+    profiles: [postgres]
+    image: postgres:17
+    environment:
+      # Reachable only from the dev container, on this compose network.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  mongo:
+    profiles: [mongo]
+    image: mongo:8.0
+    # A one-node replica set, so drivers see the replies a real deployment
+    # gives (operationTime, $$clusterTime) and transactions work.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval",
+             "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo:27017'}]}).ok }"]
+      interval: 5s
+      start_period: 10s
+    volumes:
+      - mongo-data:/data/db
+
+volumes:
+  workspace:
+  cache:
+  redis-data:
+  postgres-data:
+  mongo-data:
