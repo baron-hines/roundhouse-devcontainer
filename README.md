@@ -95,10 +95,10 @@ workbench services
 ### Disk
 
 Rust build output is big: every file in roundhouse's `tests/` links its own
-binary, and one `cargo test` with Cargo's defaults took a volume past 380 GB.
-The image sets `CARGO_INCREMENTAL=0` and line-tables-only debug info
-(`CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`) to keep that down, and
-`workbench exec` refuses to start below `WORKBENCH_MIN_FREE_GB`. On Docker
+binary, and one `cargo test` took the volumes past 380 GB. The image sets
+`CARGO_INCREMENTAL=0`, which drops Cargo's incremental caches and changes
+nothing else, and leaves debug info to each repo's own profiles. `workbench
+exec` refuses to start below `WORKBENCH_MIN_FREE_GB`. On Docker
 Desktop (WSL 2) the volumes live in one virtual disk on the host, and the free
 space the container sees is that disk's, not the host drive's: check the host
 drive yourself before a long build.

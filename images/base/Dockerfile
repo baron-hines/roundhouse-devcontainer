@@ -61,13 +61,12 @@ ENV RUSTUP_HOME=/opt/rustup \
     PATH=/cache/cargo/bin:/opt/cargo/bin:/cache/gems/bin:/opt/python/bin:/opt/go/bin:/cache/go/bin:/opt/otp/bin:/opt/elixir/bin:/opt/crystal/bin:/opt/jdk/bin:/opt/gradle/bin:/opt/dotnet:/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/jruby/bin
 
 # Smaller Rust build output, and a floor under free disk. Every file in
-# roundhouse's tests/ links its own binary; with incremental builds and full
-# debug info, one `cargo test` took a build volume past 380 GB. Line tables
-# still give file:line in backtraces. `workbench exec` refuses to start below
-# WORKBENCH_MIN_FREE_GB; `workbench clean` caps build output at WORKBENCH_TARGET_GB.
+# roundhouse's tests/ links its own binary, and one `cargo test` took the
+# volumes past 380 GB. No incremental caches; debug info is left to each
+# repo's own profiles (roundhouse's tests rely on its file:line backtraces).
+# `workbench exec` refuses to start below WORKBENCH_MIN_FREE_GB; `workbench
+# clean` caps build output at WORKBENCH_TARGET_GB.
 ENV CARGO_INCREMENTAL=0 \
-    CARGO_PROFILE_DEV_DEBUG=line-tables-only \
-    CARGO_PROFILE_TEST_DEBUG=line-tables-only \
     WORKBENCH_MIN_FREE_GB=100 \
     WORKBENCH_TARGET_GB=100
 
