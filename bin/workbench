@@ -17,6 +17,10 @@
 #                                    test binaries before the next, so build
 #                                    output stays small. Runs every batch, then
 #                                    lists the ones that failed; --from resumes
+#   workbench ci-prep [--fixtures]   in a roundhouse checkout, run the steps of
+#                                    its CI that install the gems its tests use
+#                                    (once per version of those steps); with
+#                                    --fixtures, generate fixtures/ as CI does
 #   workbench services               which of redis, postgres and mongo answer
 #   workbench clean [--days N] [--max-gb N] [--yes]
 #                                    remove old Cargo build output; a dry run
@@ -60,6 +64,8 @@ test_batches() {
   done
   [[ $size =~ ^[1-9][0-9]*$ && $from =~ ^[1-9][0-9]*$ ]] || die "--size and --from must be positive numbers"
   [ -f Cargo.toml ] || die "no Cargo.toml here: run it in a Cargo checkout"
+  # In roundhouse, install the gems CI installs, if they changed since last time.
+  if [ -f .github/workflows/ci.yml ] && [ -x bin/rh ]; then ci_prep --if-needed; fi
 
   local tests=()
   mapfile -t tests < <(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
@@ -75,7 +81,8 @@ for p in m["packages"]:
   local total=$(( (${#tests[@]} + size - 1) / size )) failed=() b i names
   echo "workbench: ${#tests[@]} integration-test targets in $total batches of $size"
 
-  run() { need_free; echo "== $1"; shift; cargo test --locked "$@" "${extra[@]}" || failed+=("$label"); }
+  # --no-fail-fast: one failing test file mustn't skip the rest of its batch.
+  run() { need_free; echo "== $1"; shift; cargo test --locked --no-fail-fast "$@" "${extra[@]}" || failed+=("$label"); }
 
   local label
   if [ "$from" = 1 ]; then
@@ -96,6 +103,75 @@ for p in m["packages"]:
     echo "workbench: failed:"; printf '  %s\n' "${failed[@]}"; return 1
   fi
   echo "workbench: every batch passed"
+}
+
+# Print the `run:` scripts of the steps of CI job $1 whose name matches /$2/, read
+# from the checkout's own ci.yml, so the container sets up what CI does today.
+ci_steps() {
+  ruby -ryaml -e '
+    job, pat = ARGV
+    ci = YAML.load_file(".github/workflows/ci.yml", aliases: true)
+    steps = ci.dig("jobs", job, "steps") or abort "workbench: ci.yml has no job #{job}"
+    hits = steps.select { |s| s["run"] && s["name"].to_s.match?(Regexp.new(pat)) }
+    abort "workbench: no step in ci.yml job #{job} matches /#{pat}/" if hits.empty?
+    hits.each { |s| puts "# #{s["name"]}", s["run"] }' "$1" "$2"
+}
+
+# roundhouse's tests run real gems at pinned versions and need its fixtures,
+# generated with the Rails the tests assume. CI installs both; so does this.
+ci_prep() {
+  local fixtures=0 if_needed=0
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --fixtures) fixtures=1; shift ;;
+      --if-needed) if_needed=1; shift ;;
+      *) die "unknown option $1" ;;
+    esac
+  done
+  [ -f .github/workflows/ci.yml ] && [ -x bin/rh ] || die "run it in a roundhouse checkout"
+  if [ $fixtures = 1 ]; then
+    [ ! -e fixtures/real-blog ] && [ ! -e fixtures/store ] ||
+      die "fixtures/real-blog or fixtures/store exists: move it away to generate it again"
+    local gen
+    gen=$(ci_steps generate-fixture '^Install Rails$|^Generate fixtures/')
+    echo "$gen"
+    # In a gem dir of their own, as CI does: generating installs newer Rails
+    # patches, which the tests' gem lookups mustn't see.
+    GEM_HOME=/cache/fixture-gems GEM_PATH=/cache/fixture-gems PATH="/cache/fixture-gems/bin:$PATH" \
+      bash -euo pipefail -c "$gen"
+  fi
+  [ -f fixtures/real-blog/Gemfile.lock ] || die "no fixtures/real-blog: run 'workbench ci-prep --fixtures' first"
+  local gems stamp
+  gems=$(ci_steps unit '^Install gems')
+  stamp=/cache/gems/.workbench-ci-prep/$( (echo "$gems"; cat fixtures/real-blog/Gemfile.lock) | sha256sum | cut -c1-16)
+  if [ -e "$stamp" ]; then
+    [ $if_needed = 1 ] || echo "workbench: CI's gems are already installed"
+    return 0
+  fi
+  echo "$gems"
+  bash -euo pipefail -c "$gems"
+  dedupe_gems
+  mkdir -p "${stamp%/*}" && touch "$stamp"
+}
+
+# CI has one gem dir. Here `gem install` puts a second copy in GEM_HOME of a gem
+# the image already has, and roundhouse compiles that copy's source as the
+# app's own (rack's multipart parser, which it can't ingest). Remove them.
+dedupe_gems() {
+  local name version platform
+  ruby -e '
+    home = File.join(Gem.paths.home, "specifications")
+    others = Gem.path.reject { |p| p == Gem.paths.home }.map { |p| File.join(p, "specifications") }
+    Dir[File.join(home, "*.gemspec")].each do |f|
+      next unless others.any? { |d| File.exist?(File.join(d, File.basename(f))) }
+      s = Gem::Specification.load(f)
+      puts [s.name, s.version, s.platform].join(" ")
+    end' 2>/dev/null |
+  while read -r name version platform; do
+    echo "workbench: $name $version is in the image already; removing the copy in $GEM_HOME"
+    gem uninstall -q -i "$GEM_HOME" -x -I --force "$name" -v "$version" --platform "$platform" >/dev/null 2>&1 ||
+      echo "workbench: could not remove $name $version from $GEM_HOME" >&2
+  done
 }
 
 doctor() {
@@ -200,7 +276,8 @@ case $cmd in
   services) services ;;
   free) free ;;
   test-batches) test_batches "$@" ;;
+  ci-prep) ci_prep "$@" ;;
   clean) clean "$@" ;;
-  ""|-h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command $cmd (try: workbench help)" ;;
 esac
