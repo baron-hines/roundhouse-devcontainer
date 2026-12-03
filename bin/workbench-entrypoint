@@ -3,7 +3,8 @@
 # runs the command. A named volume starts with the image's ownership; a host
 # folder mounted in place of one may not.
 set -euo pipefail
-for d in /workspace /cache /cache/cargo /cache/gems /cache/tmp /cache/target /cache/locks; do
+for d in /workspace /cache /cache/cargo /cache/gems /cache/tmp /cache/target /cache/locks \
+         /cache/go /cache/gradle /cache/nuget /cache/uv /cache/mix /cache/hex /cache/claude; do
   mkdir -p "$d" 2>/dev/null || sudo mkdir -p "$d"
   [ -w "$d" ] || sudo chown "$(id -u):$(id -g)" "$d"
 done

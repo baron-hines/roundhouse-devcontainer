@@ -34,6 +34,7 @@ RUN (userdel -r ubuntu 2>/dev/null || true) \
  && useradd -u 1000 -m -s /bin/bash dev \
  && echo 'dev ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/dev \
  && mkdir -p /workspace /cache/cargo /cache/gems /cache/tmp /cache/target /cache/locks \
+      /cache/go /cache/gradle /cache/nuget /cache/uv /cache/mix /cache/hex /cache/claude \
  && chown -R dev:dev /workspace /cache /opt/rustup /opt/cargo
 
 COPY bin/workbench bin/workbench-entrypoint /usr/local/bin/
@@ -58,6 +59,17 @@ ENV RUSTUP_HOME=/opt/rustup \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_NOLOGO=1 \
     PATH=/cache/cargo/bin:/opt/cargo/bin:/cache/gems/bin:/opt/python/bin:/opt/go/bin:/cache/go/bin:/opt/otp/bin:/opt/elixir/bin:/opt/crystal/bin:/opt/jdk/bin:/opt/gradle/bin:/opt/dotnet:/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/jruby/bin
+
+# Smaller Rust build output, and a floor under free disk. Every file in
+# roundhouse's tests/ links its own binary; with incremental builds and full
+# debug info, one `cargo test` took a build volume past 380 GB. Line tables
+# still give file:line in backtraces. `workbench exec` refuses to start below
+# WORKBENCH_MIN_FREE_GB; `workbench clean` caps build output at WORKBENCH_TARGET_GB.
+ENV CARGO_INCREMENTAL=0 \
+    CARGO_PROFILE_DEV_DEBUG=line-tables-only \
+    CARGO_PROFILE_TEST_DEBUG=line-tables-only \
+    WORKBENCH_MIN_FREE_GB=100 \
+    WORKBENCH_TARGET_GB=100
 
 USER dev
 WORKDIR /workspace

@@ -6,25 +6,52 @@
 #                                    from $WORKBENCH_REFERENCE/<name>.git if set
 #   workbench exec --lock <name> -- <command...>
 #                                    run a command holding /cache/locks/<name>.lock,
-#                                    so two writers of one cache never overlap
+#                                    so two writers of one cache never overlap;
+#                                    refuses when /cache or /workspace has less
+#                                    than WORKBENCH_MIN_FREE_GB free (default 100)
+#   workbench free                   free space on /cache and /workspace
 #   workbench services               which of redis, postgres and mongo answer
 #   workbench clean [--days N] [--max-gb N] [--yes]
 #                                    remove old Cargo build output; a dry run
-#                                    that lists what it would remove unless --yes
+#                                    that lists what it would remove unless --yes.
+#                                    --max-gb defaults to WORKBENCH_TARGET_GB (100)
 set -euo pipefail
 
 die() { echo "workbench: $*" >&2; exit 2; }
+
+# Free GB on the filesystem holding $1.
+free_gb() { df -Pk "$1" | awk 'NR==2 { print int($4 / 1048576) }'; }
+
+free() {
+  local d
+  for d in /cache /workspace; do printf '%-11s %s GB free\n' "$d" "$(free_gb "$d")"; done
+}
+
+# A build that fills the disk takes the host's disk with it, so refuse to start one.
+need_free() {
+  local min=${WORKBENCH_MIN_FREE_GB:-100} d gb
+  [[ $min =~ ^[0-9]+$ ]] || die "WORKBENCH_MIN_FREE_GB must be a whole number of GB"
+  for d in /cache /workspace; do
+    gb=$(free_gb "$d")
+    [ "$gb" -ge "$min" ] || die "$d has ${gb} GB free, under WORKBENCH_MIN_FREE_GB=$min; run 'workbench clean' first"
+  done
+}
 
 doctor() {
   local tool
   for tool in "rustc --version" "cargo --version" "cargo-nextest --version" "ruby --version" \
               "gem --version" "bundle --version" "spinel --version" "node --version" \
               "go version" "python3 --version" "uv --version" "erl -noshell -eval 'io:format(\"OTP ~s~n\",[erlang:system_info(otp_release)]),halt().'" \
-              "elixir --version" "crystal --version" "java -version" "gradle --version -q" \
+              "elixir --short-version" "crystal --version" "java -version" "gradle --version -q" \
               "jruby --version" "dotnet --version" "swift --version"; do
     local cmd=${tool%% *}
     if command -v "$cmd" >/dev/null 2>&1; then
-      printf '%-14s %s\n' "$cmd" "$(eval "$tool" 2>&1 | grep -m1 -v '^\s*$' || true)"
+      # stdout first (jruby warns on stderr); java -version writes only to stderr.
+      # Skip blank lines and gradle's line of dashes.
+      local out
+      out=$(eval "$tool" 2>/dev/null | grep -m1 -vE '^\s*$|^-+$' || true)
+      [ -n "$out" ] || out=$(eval "$tool" 2>&1 | grep -m1 -vE '^\s*$|^-+$' || true)
+      printf '%-14s %s\n' "$cmd" "$out"
     else
       printf '%-14s %s\n' "$cmd" "-"
     fi
@@ -51,6 +78,7 @@ lock_exec() {
   shift 2
   [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "no command"
+  need_free
   mkdir -p /cache/locks
   exec flock "/cache/locks/$name.lock" "$@"
 }
@@ -65,7 +93,7 @@ services() {
 }
 
 clean() {
-  local days=14 max_gb=100 yes=0
+  local days=14 max_gb=${WORKBENCH_TARGET_GB:-100} yes=0
   while [ $# -gt 0 ]; do
     case $1 in
       --days) days=$2; shift 2 ;;
@@ -109,7 +137,8 @@ case $cmd in
   clone) clone "$@" ;;
   exec) lock_exec "$@" ;;
   services) services ;;
+  free) free ;;
   clean) clean "$@" ;;
-  ""|-h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command $cmd (try: workbench help)" ;;
 esac

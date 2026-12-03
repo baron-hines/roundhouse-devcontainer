@@ -19,6 +19,10 @@ ARG SWIFT_VERSION
 
 USER root
 COPY images/install/ /usr/local/lib/workbench/install/
+# The installs run as root, and some tools write caches under /cache while they
+# do. Empty it again, owned by dev: a named volume starts as a copy of it.
 RUN for v in $VARIANTS; do echo "== $v"; "/usr/local/lib/workbench/install/$v.sh"; done \
- && rm -rf /var/lib/apt/lists/* /tmp/*
+ && rm -rf /var/lib/apt/lists/* /tmp/* /cache/* \
+ && install -d -o dev -g dev /cache/cargo /cache/gems /cache/tmp /cache/target /cache/locks \
+      /cache/go /cache/gradle /cache/nuget /cache/uv /cache/mix /cache/hex /cache/claude
 USER dev
