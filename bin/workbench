@@ -10,6 +10,13 @@
 #                                    refuses when /cache or /workspace has less
 #                                    than WORKBENCH_MIN_FREE_GB free (default 100)
 #   workbench free                   free space on /cache and /workspace
+#   workbench test-batches [--size N] [--from N] [-- <cargo test args...>]
+#                                    in a Cargo checkout, run what `cargo test`
+#                                    runs, but N integration-test targets at a
+#                                    time (default 100), deleting each batch's
+#                                    test binaries before the next, so build
+#                                    output stays small. Runs every batch, then
+#                                    lists the ones that failed; --from resumes
 #   workbench services               which of redis, postgres and mongo answer
 #   workbench clean [--days N] [--max-gb N] [--yes]
 #                                    remove old Cargo build output; a dry run
@@ -35,6 +42,60 @@ need_free() {
     gb=$(free_gb "$d")
     [ "$gb" -ge "$min" ] || die "$d has ${gb} GB free, under WORKBENCH_MIN_FREE_GB=$min; run 'workbench clean' first"
   done
+}
+
+# A repo with hundreds of integration tests links one big binary per tests/*.rs
+# (roundhouse: ~1,600 of ~300 MB each, ~500 GB together), more than most disks
+# hold. Batches keep only one batch's binaries at a time; the run as a whole
+# covers the same tests as `cargo test`.
+test_batches() {
+  local size=100 from=1 extra=()
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --size) size=${2:?--size needs a number}; shift 2 ;;
+      --from) from=${2:?--from needs a batch number}; shift 2 ;;
+      --) shift; extra=("$@"); break ;;
+      *) die "unknown option $1 (cargo test's own go after --)" ;;
+    esac
+  done
+  [[ $size =~ ^[1-9][0-9]*$ && $from =~ ^[1-9][0-9]*$ ]] || die "--size and --from must be positive numbers"
+  [ -f Cargo.toml ] || die "no Cargo.toml here: run it in a Cargo checkout"
+
+  local tests=()
+  mapfile -t tests < <(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
+import json, sys
+m = json.load(sys.stdin)
+ws = set(m["workspace_members"])
+for p in m["packages"]:
+    if p["id"] in ws:
+        for t in p["targets"]:
+            if "test" in t["kind"]:
+                print(t["name"])' | sort -u)
+  local deps="${CARGO_TARGET_DIR:-target}/debug/deps"
+  local total=$(( (${#tests[@]} + size - 1) / size )) failed=() b i names
+  echo "workbench: ${#tests[@]} integration-test targets in $total batches of $size"
+
+  run() { need_free; echo "== $1"; shift; cargo test --locked "$@" "${extra[@]}" || failed+=("$label"); }
+
+  local label
+  if [ "$from" = 1 ]; then
+    label="unit tests (--lib --bins)"; run "$label" --lib --bins
+  fi
+  for ((b = from; b <= total; b++)); do
+    names=("${tests[@]:$(( (b - 1) * size )):$size}")
+    label="batch $b/$total (${names[0]} .. ${names[-1]})"
+    local args=()
+    for i in "${names[@]}"; do args+=(--test "$i"); done
+    run "$label" "${args[@]}"
+    # Each target's binary is deps/<name with - as _>-<hash>, plus its .d file.
+    for i in "${names[@]}"; do rm -f "$deps/${i//-/_}"-*; done
+  done
+  label="doc tests (--doc)"; run "$label" --doc
+
+  if [ ${#failed[@]} -gt 0 ]; then
+    echo "workbench: failed:"; printf '  %s\n' "${failed[@]}"; return 1
+  fi
+  echo "workbench: every batch passed"
 }
 
 doctor() {
@@ -138,7 +199,8 @@ case $cmd in
   exec) lock_exec "$@" ;;
   services) services ;;
   free) free ;;
+  test-batches) test_batches "$@" ;;
   clean) clean "$@" ;;
-  ""|-h|--help|help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command $cmd (try: workbench help)" ;;
 esac

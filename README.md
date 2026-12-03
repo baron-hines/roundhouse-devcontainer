@@ -30,7 +30,7 @@ workbench clone https://github.com/roundhouse-rb/roundhouse
 cd roundhouse
 bin/rh fixture && (cd fixtures && ../scripts/create-store store)
 bin/rh doctor
-cargo test --locked                        # the default suite
+workbench test-batches                     # the default suite, in batches (see Disk)
 bin/rh verify --toolchain go               # one target's suite
 ```
 
@@ -94,14 +94,21 @@ workbench services
 
 ### Disk
 
-Rust build output is big: every file in roundhouse's `tests/` links its own
-binary, and one `cargo test` took the volumes past 380 GB. The image sets
-`CARGO_INCREMENTAL=0`, which drops Cargo's incremental caches and changes
-nothing else, and leaves debug info to each repo's own profiles. `workbench
-exec` refuses to start below `WORKBENCH_MIN_FREE_GB`. On Docker
-Desktop (WSL 2) the volumes live in one virtual disk on the host, and the free
-space the container sees is that disk's, not the host drive's: check the host
-drive yourself before a long build.
+Rust build output is big: each of the ~1,600 files in roundhouse's `tests/`
+links its own ~300 MB binary, so a plain `cargo test` needs about 500 GB. Run
+the full suite with `workbench test-batches` instead: it runs the same tests,
+100 test files at a time, and deletes each batch's binaries before the next,
+so it stays at a few tens of GB. One test file (`cargo test --test <name>`) or
+`bin/rh verify --toolchain <target>` is fine as it is.
+
+The image sets `CARGO_INCREMENTAL=0`, which drops Cargo's incremental caches
+and changes nothing else, and leaves debug info to each repo's own profiles.
+`workbench exec` and `workbench test-batches` refuse to start below
+`WORKBENCH_MIN_FREE_GB`. On Docker Desktop (WSL 2) the volumes live in one
+virtual disk on the host, and the free space the container sees is that
+disk's, not the host drive's: check the host drive yourself before a long
+build. Space deleted in the container goes back to the host only after a trim
+(`fstrim` from a privileged container).
 
 ## The `workbench` command
 
@@ -112,6 +119,8 @@ Inside the container:
 | `workbench doctor` | prints the version of every toolchain in the image |
 | `workbench clone <url> [dir]` | clones into `/workspace`, borrowing objects from `$WORKBENCH_REFERENCE/<name>.git` if you mount local bare copies there |
 | `workbench exec --lock <name> -- <cmd>` | runs a command holding `/cache/locks/<name>.lock`, so two processes that write one cache take turns |
+| `workbench test-batches [--size 100] [--from N] [-- <cargo test args>]` | in a Cargo checkout, runs what `cargo test --locked` runs, a batch of integration-test files at a time, deleting each batch's binaries. Runs every batch, then lists the failed ones; `--from` resumes at a batch |
+| `workbench free` | free space on `/cache` and `/workspace` |
 | `workbench services` | which databases answer |
 | `workbench clean [--days 14] [--max-gb 100] [--yes]` | removes Cargo build output unused for 14 days, then the oldest until the rest fits. Lists what it would remove unless you pass `--yes` |
 
