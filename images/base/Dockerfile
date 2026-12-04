@@ -23,7 +23,7 @@ RUN apt-get update -qq \
       libssl-dev libyaml-dev libffi-dev zlib1g-dev libreadline-dev libgmp-dev \
       libgdbm-dev libncurses-dev libsqlite3-dev sqlite3 libpq-dev \
       postgresql-client redis-tools \
-      libvips42t64 \
+      libvips42t64 libjemalloc-dev \
       python3 python3-venv \
  && rm -rf /var/lib/apt/lists/*
 

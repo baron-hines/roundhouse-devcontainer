@@ -47,7 +47,7 @@ All on `ghcr.io/baron-hines/roundhouse-devcontainer`. Pick one with
 
 | Tag | What's in it |
 |---|---|
-| `base` | Rust (the toolchain in Roundhouse's `rust-toolchain.toml`), cargo-nextest, MRI Ruby with Rails and the default suite's gems, libvips, Spinel, Node |
+| `base` | Rust (the toolchain in Roundhouse's `rust-toolchain.toml`), cargo-nextest, MRI Ruby with Rails and the default suite's gems, libvips, Spinel with jemalloc, Node |
 | `go` | base + Go |
 | `python` | base + Python and uv |
 | `elixir` | base + Erlang/OTP and Elixir |
@@ -120,7 +120,7 @@ Inside the container:
 | `workbench clone <url> [dir]` | clones into `/workspace`, borrowing objects from `$WORKBENCH_REFERENCE/<name>.git` if you mount local bare copies there |
 | `workbench exec --lock <name> -- <cmd>` | runs a command holding `/cache/locks/<name>.lock`, so two processes that write one cache take turns |
 | `workbench test-batches [--size 100] [--from N] [-- <cargo test args>]` | in a Cargo checkout, runs what `cargo test --locked --no-fail-fast` runs, a batch of integration-test files at a time, deleting each batch's binaries. Runs every batch, then lists the failed ones; `--from` resumes at a batch. In roundhouse it first runs `ci-prep` if CI's gems changed |
-| `workbench ci-prep [--fixtures]` | in a roundhouse checkout, runs the steps of its `ci.yml` that install the gems its tests run (once per version of them), and with `--fixtures` the ones that generate `fixtures/` with the Rails the tests assume |
+| `workbench ci-prep [--fixtures]` | in a roundhouse checkout, runs the steps of its `ci.yml` that install the gems its tests run (once per version of them), and with `--fixtures` the ones that generate `fixtures/` with the Rails the tests assume. It also bundles `runtime/spinel/scaffold` into `/cache/scaffold-gems`, kept apart from the default suite's gems, for `bin/rh verify --toolchain ruby` |
 | `workbench free` | free space on `/cache` and `/workspace` |
 | `workbench services` | which databases answer |
 | `workbench clean [--days 14] [--max-gb 100] [--yes]` | removes Cargo build output unused for 14 days, then the oldest until the rest fits. Lists what it would remove unless you pass `--yes` |

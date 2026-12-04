@@ -20,7 +20,9 @@
 #   workbench ci-prep [--fixtures]   in a roundhouse checkout, run the steps of
 #                                    its CI that install the gems its tests use
 #                                    (once per version of those steps); with
-#                                    --fixtures, generate fixtures/ as CI does
+#                                    --fixtures, generate fixtures/ as CI does;
+#                                    also bundles runtime/spinel/scaffold for
+#                                    `bin/rh verify --toolchain ruby`
 #   workbench services               which of redis, postgres and mongo answer
 #   workbench clean [--days N] [--max-gb N] [--yes]
 #                                    remove old Cargo build output; a dry run
@@ -141,6 +143,7 @@ ci_prep() {
       bash -euo pipefail -c "$gen"
   fi
   [ -f fixtures/real-blog/Gemfile.lock ] || die "no fixtures/real-blog: run 'workbench ci-prep --fixtures' first"
+  scaffold_bundle
   local gems stamp
   gems=$(ci_steps unit '^Install gems')
   stamp=/cache/gems/.workbench-ci-prep/$( (echo "$gems"; cat fixtures/real-blog/Gemfile.lock) | sha256sum | cut -c1-16)
@@ -152,6 +155,24 @@ ci_prep() {
   bash -euo pipefail -c "$gems"
   dedupe_gems
   mkdir -p "${stamp%/*}" && touch "$stamp"
+}
+
+# `bin/rh verify --toolchain ruby` runs `bundle exec rake test` against
+# runtime/spinel/scaffold/Gemfile, which CI no longer runs, so nothing installs
+# it. Its gems (another rack, another Rails) go to a path of their own: in
+# GEM_HOME the default suite would read them as the app's own. The local
+# .bundle/config that points there is kept out of git.
+scaffold_bundle() {
+  local dir=runtime/spinel/scaffold ex
+  [ -f "$dir/Gemfile.lock" ] || return 0
+  ex=$(git rev-parse --git-path info/exclude)
+  mkdir -p "${ex%/*}"
+  grep -qxF "$dir/.bundle/" "$ex" 2>/dev/null || echo "$dir/.bundle/" >> "$ex"
+  (
+    cd "$dir"
+    bundle config set --local path /cache/scaffold-gems >/dev/null
+    bundle check >/dev/null 2>&1 || bundle install --jobs 4
+  )
 }
 
 # CI has one gem dir. Here `gem install` puts a second copy in GEM_HOME of a gem
@@ -278,6 +299,6 @@ case $cmd in
   test-batches) test_batches "$@" ;;
   ci-prep) ci_prep "$@" ;;
   clean) clean "$@" ;;
-  ""|-h|--help|help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command $cmd (try: workbench help)" ;;
 esac
