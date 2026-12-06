@@ -28,7 +28,10 @@ services:
       PGHOST: postgres
       PGUSER: postgres
       MONGO_HOST: mongo
+      # No database in the URI: each app names its own. Ours make it
+      # <lane>_<app>_<env> from LANE (Flatcar: workbench_flatcar_development).
       MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      LANE: workbench
     volumes:
       - workspace:/workspace
       - cache:/cache

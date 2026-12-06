@@ -34,11 +34,14 @@ RUN /usr/local/lib/workbench/install/base.sh
 RUN (userdel -r ubuntu 2>/dev/null || true) \
  && useradd -u 1000 -m -s /bin/bash dev \
  && echo 'dev ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/dev \
- && mkdir -p /workspace /cache/cargo /cache/gems /cache/tmp /cache/target /cache/locks \
+ && mkdir -p /workspace /cache/cargo /cache/gems /cache/app-gems /cache/tmp /cache/target /cache/locks \
       /cache/go /cache/gradle /cache/nuget /cache/uv /cache/mix /cache/hex /cache/claude \
  && chown -R dev:dev /workspace /cache /opt/rustup /opt/cargo
 
 COPY bin/workbench bin/workbench-entrypoint /usr/local/bin/
+# Our `bundle`, first on PATH: it gives each app a gem path of its own, so
+# app gems stay out of GEM_HOME, which roundhouse's tests read.
+COPY bin/workbench-bundle /usr/local/lib/workbench/bin/bundle
 
 # Caches live under /cache, a volume, so they survive the container. Toolchains
 # live in the image. Paths for the variants' toolchains are listed here too, so
@@ -59,7 +62,7 @@ ENV RUSTUP_HOME=/opt/rustup \
     DOTNET_ROOT=/opt/dotnet \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_NOLOGO=1 \
-    PATH=/cache/cargo/bin:/opt/cargo/bin:/cache/gems/bin:/opt/python/bin:/opt/go/bin:/cache/go/bin:/opt/otp/bin:/opt/elixir/bin:/opt/crystal/bin:/opt/jdk/bin:/opt/gradle/bin:/opt/dotnet:/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/jruby/bin
+    PATH=/usr/local/lib/workbench/bin:/cache/cargo/bin:/opt/cargo/bin:/cache/gems/bin:/opt/python/bin:/opt/go/bin:/cache/go/bin:/opt/otp/bin:/opt/elixir/bin:/opt/crystal/bin:/opt/jdk/bin:/opt/gradle/bin:/opt/dotnet:/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/jruby/bin
 
 # Smaller Rust build output, and a floor under free disk. Every file in
 # roundhouse's tests/ links its own binary, and one `cargo test` took the
