@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# `bundle`, as the dev container runs it: installed as
+# /usr/local/lib/workbench/bin/bundle, first on PATH.
+#
+# GEM_HOME (/cache/gems) holds the gems roundhouse's tests run with, and
+# roundhouse reads every gem it finds there as source. An app's `bundle
+# install` put there adds gems the tests then see: a second rack broke 17 of
+# them. So before handing over to the real `bundle`, this gives the app a gem
+# path of its own, /cache/app-gems/<its path>, in its local .bundle/config
+# (kept out of git), as `workbench ci-prep` already does for roundhouse's spinel scaffold.
+# Roundhouse reads that path when it transpiles the app, so it sees the app's
+# own gems.
+#
+# Left alone: a roundhouse checkout (`workbench ci-prep` sets its gems up as
+# CI does), an app that already has a path in .bundle/config, and any run
+# with BUNDLE_PATH set. WORKBENCH_APP_GEMS moves the root (default
+# /cache/app-gems); WORKBENCH_APP_GEMS=off turns this off.
+set -uo pipefail
+
+self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+
+# The real bundle: the first one on PATH that isn't this.
+real=
+IFS=: read -r -a dirs <<< "$PATH"
+for d in "${dirs[@]}"; do
+  [ -n "$d" ] && [ -x "$d/bundle" ] || continue
+  [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$self_dir" ] && continue
+  real="$d/bundle"; break
+done
+[ -n "$real" ] || { echo "workbench: no bundle on PATH besides $self_dir/bundle" >&2; exit 127; }
+
+root=${WORKBENCH_APP_GEMS:-/cache/app-gems}
+
+app_dir() {
+  # The directory of the Gemfile this run uses: BUNDLE_GEMFILE's, or the
+  # nearest Gemfile from here up, as Bundler looks for it.
+  if [ -n "${BUNDLE_GEMFILE:-}" ]; then
+    [ -f "$BUNDLE_GEMFILE" ] && (cd "$(dirname "$BUNDLE_GEMFILE")" && pwd -P)
+    return
+  fi
+  local d
+  d=$(pwd -P)
+  while :; do
+    if [ -f "$d/Gemfile" ] || [ -f "$d/gems.rb" ]; then echo "$d"; return; fi
+    [ "$d" = / ] && return 1
+    d=$(dirname "$d")
+  done
+}
+
+is_roundhouse() {
+  # The test `workbench test-batches` uses: a checkout with roundhouse's CI and bin/rh.
+  local top
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
+  [ -f "$top/.github/workflows/ci.yml" ] && [ -x "$top/bin/rh" ]
+}
+
+set_path() {
+  local dir=$1 key path top exclude
+  [ "$root" = off ] && return 0
+  [ -z "${BUNDLE_PATH:-}" ] || return 0
+  grep -qs '^BUNDLE_PATH:' "$dir/.bundle/config" && return 0
+  is_roundhouse "$dir" && return 0
+  key=${dir#/}; key=${key//\//_}
+  path="$root/$key"
+  mkdir -p "$path" && (cd "$dir" && "$real" config set --local path "$path" >/dev/null) || return 0
+  # Keep .bundle/ out of git where the repo doesn't already.
+  if top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) &&
+     ! git -C "$dir" check-ignore -q .bundle/config; then
+    exclude=$(git -C "$dir" rev-parse --git-path info/exclude)
+    case $exclude in /*) ;; *) exclude="$dir/$exclude" ;; esac
+    mkdir -p "$(dirname "$exclude")"
+    rel=${dir#"$top"}; rel=${rel#/}
+    echo "/${rel:+$rel/}.bundle/" >> "$exclude"
+  fi
+  echo "workbench: gems for $dir go to $path, not GEM_HOME (see /usr/local/lib/workbench/bin/bundle)" >&2
+}
+
+if dir=$(app_dir) && [ -n "$dir" ]; then set_path "$dir"; fi
+exec "$real" "$@"

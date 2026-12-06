@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: '3.x'
       - run: pip install -q pytest && python -m pytest -q scripts
-      - run: shellcheck bin/workbench bin/workbench-entrypoint images/install/*.sh scripts/build
+      - run: shellcheck bin/workbench bin/workbench-entrypoint bin/workbench-bundle images/install/*.sh scripts/build
       - name: sync_versions.py still reads roundhouse main
         run: python scripts/sync_versions.py --no-resolve --out /tmp/pins.env >/dev/null
 

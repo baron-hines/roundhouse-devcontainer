@@ -79,7 +79,7 @@ workbench services
 |---|---|---|
 | `redis` | Redis 7.4 | `REDIS_URL=redis://redis:6379` |
 | `postgres` | PostgreSQL 17 | `PGHOST=postgres`, `PGUSER=postgres`. `DATABASE_URL` isn't set, because Rails would pick it up in every app; pass `DATABASE_URL=postgres://postgres@postgres:5432/postgres` to the command that needs it |
-| `mongo` | MongoDB 8.0, a one-node replica set `rs0` | `MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0` |
+| `mongo` | MongoDB 8.0, a one-node replica set `rs0` | `MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0`, with no database: each app names its own, `<lane>_<app>_<env>`, from `LANE=workbench` (Flatcar: `workbench_flatcar_development`) |
 
 ## What's kept where
 
@@ -87,7 +87,8 @@ workbench services
 |---|---|---|
 | `/workspace` | `workspace` | your checkouts, with their `target/` and generated fixtures |
 | `/cache/cargo` | `cache` | `CARGO_HOME`: the crates registry and git dependencies |
-| `/cache/gems` | `cache` | `GEM_HOME`: gems and bundles you install |
+| `/cache/gems` | `cache` | `GEM_HOME`: roundhouse's test gems (`workbench ci-prep`) and gems you `gem install` |
+| `/cache/app-gems` | `cache` | each app's bundle, in a folder named for its path. The image's `bundle` sets the app's own path in its `.bundle/config` (kept out of git) before it runs, so an app's gems never reach `GEM_HOME`, where roundhouse's tests would read them as source (a second rack broke 17 of them). It leaves roundhouse checkouts, apps with a path already and runs with `BUNDLE_PATH` alone; `WORKBENCH_APP_GEMS=off` turns it off |
 | `/cache/target` | `cache` | build output for throwaway checkouts (set `CARGO_TARGET_DIR` to a folder here) |
 | `/cache/tmp` | `cache` | `TMPDIR` (a full suite can run a small `/tmp` out of inodes) |
 | `/cache/go`, `gradle`, `nuget`, `uv`, `mix`, `hex` | `cache` | each target's package cache |
