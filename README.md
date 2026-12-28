@@ -135,6 +135,25 @@ It exits with the command's own status, so a script or an agent can tell
 whether the tests passed. The checkout and caches stay in their volumes when
 the container is replaced, so the next task doesn't start from a cold build.
 
+### Run Claude Code in the container
+
+The image doesn't include [Claude Code](https://claude.com/claude-code), but
+Node is there to install it with. Run this once, inside the container:
+
+```sh
+npm install -g --prefix /cache/claude @anthropic-ai/claude-code
+```
+
+Then start it from your checkout, and sign in the first time:
+
+```sh
+cd /workspace/roundhouse
+CLAUDE_CONFIG_DIR=/cache/claude/config /cache/claude/bin/claude
+```
+
+The program and its settings, your sign-in included, are in the `cache` volume,
+so a new container still has them. Run the install again to update it.
+
 ## Images
 
 All on `ghcr.io/baron-hines/roundhouse-devcontainer`. Pick one with
@@ -186,6 +205,7 @@ workbench services
 | `/cache/app-gems` | `cache` | each app's bundle, in a folder named for its path. The image's `bundle` sets the app's own path in its `.bundle/config` (kept out of git) before it runs, so an app's gems never reach `GEM_HOME`, where roundhouse's tests would read them as source (a second rack broke 17 of them). It leaves roundhouse checkouts, apps with a path already and runs with `BUNDLE_PATH` alone; `WORKBENCH_APP_GEMS=off` turns it off |
 | `/cache/target` | `cache` | build output for throwaway checkouts (set `CARGO_TARGET_DIR` to a folder here) |
 | `/cache/tmp` | `cache` | `TMPDIR` (a full suite can run a small `/tmp` out of inodes) |
+| `/cache/claude` | `cache` | Claude Code and its settings, if you [install it](#run-claude-code-in-the-container) |
 | `/cache/go`, `gradle`, `nuget`, `uv`, `mix`, `hex` | `cache` | each target's package cache |
 
 ### Disk
