@@ -16,7 +16,7 @@ services:
     init: true
     hostname: workbench
     cpus: ${WORKBENCH_CPUS:-4}
-    mem_limit: ${WORKBENCH_MEMORY:-8g}
+    mem_limit: ${WORKBENCH_MEMORY:-12g}
     environment:
       CARGO_BUILD_JOBS: ${WORKBENCH_CPUS:-4}
       WORKBENCH_REFERENCE: ${WORKBENCH_REFERENCE_IN_CONTAINER:-}
