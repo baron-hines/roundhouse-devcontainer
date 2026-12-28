@@ -14,7 +14,9 @@ an agent runs it.
 ## Use it
 
 You need Docker with a Linux engine (Docker Desktop on Windows or macOS is
-fine) and an x86-64 machine.
+fine) and an x86-64 machine. Compiling Roundhouse takes about 9 GB of memory, so
+the container may use up to 12 GB. Change that with `WORKBENCH_MEMORY` in `.env`
+(see [.env.example](.env.example)).
 
 ```sh
 git clone https://github.com/baron-hines/roundhouse-devcontainer
