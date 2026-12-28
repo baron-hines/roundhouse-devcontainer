@@ -23,22 +23,117 @@ docker compose up -d                       # the `all` image: every target
 docker compose exec workbench bash
 ```
 
-Inside:
+Or open the folder in VS Code and choose **Reopen in Container**.
+
+Inside, get Roundhouse and the Rails apps and gems its tests use:
 
 ```sh
 workbench clone https://github.com/roundhouse-rb/roundhouse
 cd roundhouse
-workbench ci-prep --fixtures                # fixtures and gems, as roundhouse's CI makes them
-bin/rh doctor
-workbench test-batches                     # the default suite, in batches (see Disk)
-bin/rh verify --toolchain go               # one target's suite
+workbench ci-prep --fixtures                # as roundhouse's own CI makes them
+bin/rh doctor                               # what's installed, and what works today
 ```
-
-Or open the folder in VS Code and choose **Reopen in Container**.
 
 Work happens in `/workspace`, which is a volume. Keep your checkouts there,
 not in a folder mounted from the host: Rust builds over a Windows or macOS
 mount are slow.
+
+## Examples
+
+Run these in `/workspace/roundhouse` after the steps above, unless the example
+says otherwise. The output is from real runs in the `all` image with 6 CPUs
+and 12 GB of memory, shortened where you see `...`.
+
+### Check that a Go app matches the Rails app it came from
+
+Roundhouse's test blog is an ordinary Rails app. This command turns it into a
+Go program, starts Rails and the Go server side by side, requests the same
+pages from both and compares the answers:
+
+```console
+$ GEM_PATH="$GEM_HOME:/cache/fixture-gems:" bin/rh compare go
+...
+  / ... match
+  /articles ... match
+  /articles/1 ... match
+  /articles/new ... match
+  /articles/1/edit ... match
+  /articles.json ... match
+  /articles/1.json ... match
+
+7/7 paths match
+```
+
+Change `go` to `elixir` or `python` and it does the same with that language.
+There's nothing to install in between, because the image has every toolchain.
+The first run compiles Roundhouse too, and took 1 minute 44 seconds. After
+that, Go took 3 seconds, Python 4 and Elixir 15.
+
+`GEM_PATH` lets Rails find the blog's gems. `ci-prep` keeps them in a folder of
+their own, so Roundhouse's tests don't pick them up.
+
+### Read and run the Go version yourself
+
+```sh
+cargo build --locked
+target/debug/roundhouse --target go -o /workspace/blog-go fixtures/real-blog
+cd /workspace/blog-go
+go mod tidy && go build -o server .
+sqlite3 storage/development.sqlite3 < db/seed.sql
+./server &
+curl localhost:3000/articles/1.json
+```
+
+The model in `fixtures/real-blog/app/models/article.rb` is now in
+`app/v2/article.go`, and the blog's own tests came along too: run them with
+`go test ./...`.
+
+### See how ready a Rails app is
+
+`roundhouse check` reads an app without starting it and lists what Roundhouse
+can't convert yet, with the file and line. Try it on [Lobsters](https://github.com/lobsters/lobsters),
+or on an app of yours:
+
+```console
+$ workbench clone https://github.com/lobsters/lobsters
+$ target/debug/roundhouse check --continue /workspace/lobsters
+...
+  12. [1×] send_dispatch_failed:no-known-method--to-i--on-IPAddr ...
+       app/controllers/banned_ips_controller.rb:43:24
+         no known method `to_i` on IPAddr
+         | [ip.ipv4? ? 4 : 6, ip.to_i]
+...
+roundhouse-check: /workspace/lobsters — 0 parse error(s), 17 error(s), 1391 warning(s), ...
+```
+
+That took 2 seconds. It needs `target/debug/roundhouse` from the example above.
+
+### Test a change to Roundhouse
+
+Start with one test file, then one language, then everything:
+
+```sh
+cargo test --locked --test emit_python     # one test file
+bin/rh verify --toolchain go               # one language's suite
+workbench test-batches                     # the default suite, in batches (see Disk)
+```
+
+The test file took 2 seconds with Roundhouse already built. After an edit to the
+compiler's source, Cargo rebuilds Roundhouse first, and the same command took 2
+minutes 43 seconds. The Go suite took 4 minutes 21 seconds.
+
+### Give the work to a script or a coding agent
+
+Every command also works from outside the container, without opening a shell in
+it. Run this on your own machine, in the folder with `compose.yaml`:
+
+```sh
+docker compose exec -T -w /workspace/roundhouse workbench bin/rh verify --toolchain go
+```
+
+It exits with the command's own status, so a script or an agent can tell
+whether the tests passed. The checkout and caches stay in their volumes when
+the container is replaced, so the next task doesn't start from a cold build.
 
 ## Images
 
