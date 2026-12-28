@@ -241,4 +241,4 @@ option, as Roundhouse is.
 
 ---
 
-· Written by Claude Opus 5.5 and 5.6 with [Claude Code](https://claude.com/claude-code) ·
+· Written by Claude Opus with [Claude Code](https://claude.com/claude-code) ·
