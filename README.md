@@ -238,3 +238,7 @@ scripts in [images/install/](images/install/).
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your
 option, as Roundhouse is.
+
+---
+
+· Written by Claude Opus 5.5 and 5.6 with [Claude Code](https://claude.com/claude-code) ·
