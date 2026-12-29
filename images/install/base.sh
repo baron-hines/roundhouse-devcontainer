@@ -12,20 +12,25 @@ work=$(mktemp -d)
 curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
   | tar -xJ -C /usr/local --strip-components=1 --exclude CHANGELOG.md --exclude README.md --exclude LICENSE
 
-# MRI Ruby, built by ruby-build into /usr/local.
-git clone -q --depth 1 https://github.com/rbenv/ruby-build.git "$work/ruby-build"
-RUBY_CONFIGURE_OPTS=--disable-install-doc MAKE_OPTS="-j$jobs" \
-  "$work/ruby-build/bin/ruby-build" "$RUBY_VERSION" /usr/local
-# The default suite's gems (roundhouse docs/development/README.md), in the image's
-# own gem dir, which stays on the path when GEM_HOME points at /cache/gems.
-gem install --no-document "rails:$RAILS_VERSION" "activerecord:$RAILS_VERSION" "sequel:$SEQUEL_VERSION" \
-  rails-html-sanitizer sqlite3 bcrypt rack minitest rake bundler
-
 # Rust through rustup. The toolchain Roundhouse pins is installed; a checkout
 # that pins another one has rustup fetch it into /opt/rustup at first use.
 export RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo
 curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
   --default-toolchain "$RUST_TOOLCHAIN" --component rustfmt --component clippy
+
+# MRI Ruby, built by ruby-build into /usr/local. After Rust, with rustc on the
+# PATH: Ruby's build leaves YJIT out without it, and Roundhouse's tests use YJIT.
+export PATH="/opt/cargo/bin:$PATH"
+git clone -q --depth 1 https://github.com/rbenv/ruby-build.git "$work/ruby-build"
+RUBY_CONFIGURE_OPTS=--disable-install-doc MAKE_OPTS="-j$jobs" \
+  "$work/ruby-build/bin/ruby-build" "$RUBY_VERSION" /usr/local
+ruby --yjit -e 'exit RubyVM::YJIT.enabled?' || { echo "Ruby was built without YJIT" >&2; exit 1; }
+# The default suite's gems (roundhouse docs/development/README.md), in the image's
+# own gem dir, which stays on the path when GEM_HOME points at /cache/gems.
+gem install --no-document "rails:$RAILS_VERSION" "activerecord:$RAILS_VERSION" "sequel:$SEQUEL_VERSION" \
+  rails-html-sanitizer sqlite3 bcrypt rack minitest rake bundler
+
+# cargo-nextest, which Roundhouse's full suite runs with.
 curl -fsSL https://get.nexte.st/latest/linux | tar -xz -C /usr/local/bin
 
 # Spinel, at the commit Roundhouse's CI was tracking when versions.env was written.

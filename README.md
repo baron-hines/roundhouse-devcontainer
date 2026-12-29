@@ -117,7 +117,7 @@ Start with one test file, then one language, then everything:
 ```sh
 cargo test --locked --test emit_python     # one test file
 bin/rh verify --toolchain go               # one language's suite
-workbench test-batches                     # the default suite, in batches (see Disk)
+bin/rh verify --all                        # the whole default suite (see Disk and memory)
 ```
 
 The test file took 2 seconds with Roundhouse already built. After an edit to the
@@ -210,14 +210,19 @@ workbench services
 | `/cache/claude` | `cache` | Claude Code and its settings, if you [install it](#run-claude-code-in-the-container) |
 | `/cache/go`, `gradle`, `nuget`, `uv`, `mix`, `hex` | `cache` | each target's package cache |
 
-### Disk
+### Disk and memory
 
-Rust build output is big: each of the ~1,600 files in roundhouse's `tests/`
-links its own ~300 MB binary, so a plain `cargo test` needs about 500 GB. Run
-the full suite with `workbench test-batches` instead: it runs the same tests,
-100 test files at a time, and deletes each batch's binaries before the next,
-so it stays at a few tens of GB. One test file (`cargo test --test <name>`) or
-`bin/rh verify --toolchain <target>` is fine as it is.
+Run the full suite with `bin/rh verify --all`. It links all of roundhouse's
+`tests/` into one binary: about 9 GB of build output. A plain `cargo test` links
+one ~300 MB binary for each of the ~1,600 files instead, about 500 GB. On a
+checkout without `--all`, `workbench test-batches` runs the same tests 100 files
+at a time and deletes each batch's binaries before the next.
+
+**Building the tests takes a lot of memory.** One compile of roundhouse's library
+peaks at about 12.4 GB, and the full suite runs two at once, so 12 and 18 GB
+containers had a compiler killed. With `WORKBENCH_MEMORY=32g` and
+`WORKBENCH_CPUS=6` in `.env`, the first full run took 34 minutes 38 seconds, 8 of
+them compiling.
 
 The image sets `CARGO_INCREMENTAL=0`, which drops Cargo's incremental caches
 and changes nothing else, and leaves debug info to each repo's own profiles.
