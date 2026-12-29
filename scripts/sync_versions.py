@@ -7,6 +7,7 @@ script reads, from roundhouse-rb/roundhouse `main` (or a local checkout):
 - rust-toolchain.toml  -> RUST_TOOLCHAIN
 - .ruby-version        -> RUBY_VERSION (checked against ci.yml's MRI_RUBY)
 - .github/workflows/ci.yml -> the version each setup step asks for
+- scripts/ci-unit-gems.sh -> SEQUEL_VERSION (the unit jobs' gems)
 
 then resolves every "major" pin (Node 24, Go 1.24, ...) to the newest release
 in that line, so an image build is reproducible from versions.env alone, and
@@ -49,7 +50,7 @@ FIELDS = [
     ("SWIFT_VERSION", "ci.yml scripts/ci-swift-install <version>"),
     ("SPINEL_COMMIT", "matz/spinel master, which Roundhouse's CI tracks"),
     ("RAILS_VERSION", "ci.yml gem install rails -v (the fixture's Rails)"),
-    ("SEQUEL_VERSION", "ci.yml gem install sequel -v"),
+    ("SEQUEL_VERSION", "scripts/ci-unit-gems.sh gem install sequel -v"),
 ]
 
 
@@ -57,14 +58,14 @@ class SyncError(Exception):
     pass
 
 
-def _one(pattern: str, text: str, what: str) -> str:
+def _one(pattern: str, text: str, what: str, where: str = "ci.yml") -> str:
     found = sorted(set(re.findall(pattern, text, re.M)))
     if len(found) != 1:
-        raise SyncError(f"expected one {what} in ci.yml, found {found or 'none'}")
+        raise SyncError(f"expected one {what} in {where}, found {found or 'none'}")
     return found[0]
 
 
-def extract(toolchain: str, ruby_version: str, ci: str) -> dict[str, str]:
+def extract(toolchain: str, ruby_version: str, ci: str, gems: str) -> dict[str, str]:
     """The pins as Roundhouse writes them, before any resolving."""
     m = re.search(r'^\s*channel\s*=\s*"([^"]+)"', toolchain, re.M)
     if not m:
@@ -89,7 +90,8 @@ def extract(toolchain: str, ruby_version: str, ci: str) -> dict[str, str]:
         "SWIFT_VERSION": _one(r'ci-swift-install"?\s+([0-9][0-9.]*)', ci, "ci-swift-install version"),
         "SPINEL_COMMIT": "master",
         "RAILS_VERSION": _one(r"gem install\b[^\n]*?\brails -v '?([0-9][0-9.]*)'?", ci, "gem install rails -v"),
-        "SEQUEL_VERSION": _one(r"gem install\b[^\n]*?\bsequel -v '?([0-9][0-9.]*)'?", ci, "gem install sequel -v"),
+        "SEQUEL_VERSION": _one(r"gem install\b[^\n]*?\bsequel -v '?([0-9][0-9.]*)'?", gems,
+                               "gem install sequel -v", "ci-unit-gems.sh"),
     }
 
 
@@ -151,8 +153,8 @@ def render(values: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def read_sources(roundhouse: str | None) -> tuple[str, str, str]:
-    names = ("rust-toolchain.toml", ".ruby-version", ".github/workflows/ci.yml")
+def read_sources(roundhouse: str | None) -> tuple[str, str, str, str]:
+    names = ("rust-toolchain.toml", ".ruby-version", ".github/workflows/ci.yml", "scripts/ci-unit-gems.sh")
     if roundhouse:
         return tuple((Path(roundhouse) / n).read_text(encoding="utf-8") for n in names)
     return tuple(_get(RAW + n) for n in names)
