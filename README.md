@@ -197,6 +197,10 @@ workbench services
 | `postgres` | PostgreSQL 17 | `PGHOST=postgres`, `PGUSER=postgres`. `DATABASE_URL` isn't set, because Rails would pick it up in every app; pass `DATABASE_URL=postgres://postgres@postgres:5432/postgres` to the command that needs it |
 | `mongo` | MongoDB 8.0, a one-node replica set `rs0` | `MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0`, with no database: each app names its own, `<lane>_<app>_<env>`, from `LANE=workbench` (Flatcar: `workbench_flatcar_development`) |
 
+`mongod` 8.0 is also in every image, for suites that start a server of their own,
+like [spinel-mongo](https://github.com/baron-hines/spinel-mongo)'s live tests. It
+doesn't run by itself.
+
 ## What's kept where
 
 | Path | Volume | Holds |

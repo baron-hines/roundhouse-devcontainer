@@ -198,7 +198,7 @@ dedupe_gems() {
 doctor() {
   local tool
   for tool in "rustc --version" "cargo --version" "cargo-nextest --version" "ruby --version" \
-              "gem --version" "bundle --version" "spinel --version" "node --version" \
+              "gem --version" "bundle --version" "spinel --version" "node --version" "mongod --version" \
               "go version" "python3 --version" "uv --version" "erl -noshell -eval 'io:format(\"OTP ~s~n\",[erlang:system_info(otp_release)]),halt().'" \
               "elixir --short-version" "crystal --version" "java -version" "gradle --version -q" \
               "jruby --version" "dotnet --version" "swift --version"; do

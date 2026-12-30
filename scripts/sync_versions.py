@@ -12,7 +12,8 @@ script reads, from roundhouse-rb/roundhouse `main` (or a local checkout):
 then resolves every "major" pin (Node 24, Go 1.24, ...) to the newest release
 in that line, so an image build is reproducible from versions.env alone, and
 pins Spinel to the current matz/spinel master commit, which Roundhouse's CI
-also tracks.
+also tracks. MongoDB is the exception: Roundhouse's CI names no server version
+yet, so MONGODB_VERSION is set here.
 
     scripts/sync_versions.py                       # fetch from GitHub, write versions.env
     scripts/sync_versions.py --roundhouse ../roundhouse --check   # compare only
@@ -31,6 +32,9 @@ from pathlib import Path
 RAW = "https://raw.githubusercontent.com/roundhouse-rb/roundhouse/main/"
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "versions.env"
+# The mongod in the base image. The same as spinel-mongo's CI (MONGODB_IMAGE).
+# Read it from Roundhouse's ci.yml instead once that names one.
+MONGODB_VERSION = "8.0.34"
 UA = {"User-Agent": "roundhouse-devcontainer-sync-versions"}
 
 # Written in this order, each with the comment that says where it comes from.
@@ -51,6 +55,7 @@ FIELDS = [
     ("SPINEL_COMMIT", "matz/spinel master, which Roundhouse's CI tracks"),
     ("RAILS_VERSION", "ci.yml gem install rails -v (the fixture's Rails)"),
     ("SEQUEL_VERSION", "scripts/ci-unit-gems.sh gem install sequel -v"),
+    ("MONGODB_VERSION", "set in scripts/sync_versions.py (= spinel-mongo's CI)"),
 ]
 
 
@@ -92,6 +97,7 @@ def extract(toolchain: str, ruby_version: str, ci: str, gems: str) -> dict[str, 
         "RAILS_VERSION": _one(r"gem install\b[^\n]*?\brails -v '?([0-9][0-9.]*)'?", ci, "gem install rails -v"),
         "SEQUEL_VERSION": _one(r"gem install\b[^\n]*?\bsequel -v '?([0-9][0-9.]*)'?", gems,
                                "gem install sequel -v", "ci-unit-gems.sh"),
+        "MONGODB_VERSION": MONGODB_VERSION,
     }
 
 

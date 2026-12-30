@@ -73,6 +73,7 @@ def test_extract_reads_every_pin():
         "GRADLE_VERSION": "9.5.1", "JRUBY_VERSION": "10.0", "DOTNET_VERSION": "10.0",
         "SWIFT_VERSION": "6.4.1", "SPINEL_COMMIT": "master",
         "RAILS_VERSION": "8.1.4", "SEQUEL_VERSION": "5.99.0",
+        "MONGODB_VERSION": "8.0.34",
     }
 
 
@@ -142,6 +143,7 @@ def test_render_and_check_round_trip(tmp_path):
     args = ["--roundhouse", str(src), "--no-resolve", "--out", str(out)]
     assert sv.main(args) == 0
     assert "RUST_TOOLCHAIN=1.98.1\n" in out.read_text()
+    assert "MONGODB_VERSION=8.0.34\n" in out.read_text()
     assert sv.main(args + ["--check"]) == 0
     out.write_text(out.read_text().replace("1.98.1", "1.97.0"))
     assert sv.main(args + ["--check"]) == 1

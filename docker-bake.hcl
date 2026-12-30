@@ -10,6 +10,7 @@ variable "NODE_VERSION" {}
 variable "SPINEL_COMMIT" {}
 variable "RAILS_VERSION" {}
 variable "SEQUEL_VERSION" {}
+variable "MONGODB_VERSION" {}
 variable "GO_VERSION" {}
 variable "PYTHON_VERSION" {}
 variable "OTP_VERSION" {}
@@ -35,12 +36,13 @@ target "base" {
   dockerfile = "images/base/Dockerfile"
   tags       = tags("base")
   args = {
-    RUST_TOOLCHAIN = RUST_TOOLCHAIN
-    RUBY_VERSION   = RUBY_VERSION
-    NODE_VERSION   = NODE_VERSION
-    SPINEL_COMMIT  = SPINEL_COMMIT
-    RAILS_VERSION  = RAILS_VERSION
-    SEQUEL_VERSION = SEQUEL_VERSION
+    RUST_TOOLCHAIN  = RUST_TOOLCHAIN
+    RUBY_VERSION    = RUBY_VERSION
+    NODE_VERSION    = NODE_VERSION
+    SPINEL_COMMIT   = SPINEL_COMMIT
+    RAILS_VERSION   = RAILS_VERSION
+    SEQUEL_VERSION  = SEQUEL_VERSION
+    MONGODB_VERSION = MONGODB_VERSION
   }
 }
 

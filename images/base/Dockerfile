@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # The base image: what Roundhouse's default suite needs (Rust, MRI Ruby and its
-# gems, cargo-nextest, Spinel) plus Node for the TypeScript lane. Every version
+# gems, cargo-nextest, Spinel) plus Node for the TypeScript lane and mongod. Every version
 # comes from versions.env; build with scripts/build, not by hand.
 FROM ubuntu:26.04
 
@@ -10,6 +10,7 @@ ARG NODE_VERSION
 ARG SPINEL_COMMIT
 ARG RAILS_VERSION
 ARG SEQUEL_VERSION
+ARG MONGODB_VERSION
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
