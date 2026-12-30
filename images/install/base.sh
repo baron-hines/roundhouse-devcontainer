@@ -3,7 +3,7 @@
 # with the versions from versions.env in the environment.
 set -euo pipefail
 : "${RUST_TOOLCHAIN:?}" "${RUBY_VERSION:?}" "${NODE_VERSION:?}" "${SPINEL_COMMIT:?}"
-: "${RAILS_VERSION:?}" "${SEQUEL_VERSION:?}"
+: "${RAILS_VERSION:?}" "${SEQUEL_VERSION:?}" "${MONGODB_VERSION:?}"
 [ "$(dpkg --print-architecture)" = amd64 ] || { echo "only amd64 is built" >&2; exit 1; }
 jobs=$(nproc)
 work=$(mktemp -d)
@@ -40,5 +40,16 @@ make -C "$work/spinel" deps
 make -C "$work/spinel" -j"$jobs" all
 make -C "$work/spinel" install PREFIX=/usr/local
 
+# mongod, for test suites that start their own (spinel-mongo's live tests). The
+# compose file's `mongo` service is separate. From MongoDB's apt repository for
+# Ubuntu 24.04 (noble): the one for 26.04 has no 8.0 server.
+curl -fsSL "https://pgp.mongodb.com/server-${MONGODB_VERSION%.*}.asc" | gpg --dearmor -o "$work/mongodb.gpg"
+echo "deb [arch=amd64 signed-by=$work/mongodb.gpg] https://repo.mongodb.org/apt/ubuntu noble/mongodb-org/${MONGODB_VERSION%.*} multiverse" \
+  > /etc/apt/sources.list.d/mongodb.list
+chmod 755 "$work"   # apt reads the key as its own user
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends "mongodb-org-server=$MONGODB_VERSION"
+rm -rf /etc/apt/sources.list.d/mongodb.list /var/lib/apt/lists/*
+
 rm -rf "$work"
-ruby --version; node --version; /opt/cargo/bin/rustc --version; cargo-nextest --version; spinel --version || true
+ruby --version; node --version; /opt/cargo/bin/rustc --version; cargo-nextest --version; spinel --version || true; mongod --version | head -n1
