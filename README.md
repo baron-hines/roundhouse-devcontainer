@@ -195,7 +195,7 @@ workbench services
 |---|---|---|
 | `redis` | Redis 7.4 | `REDIS_URL=redis://redis:6379` |
 | `postgres` | PostgreSQL 17 | `PGHOST=postgres`, `PGUSER=postgres`. `DATABASE_URL` isn't set, because Rails would pick it up in every app; pass `DATABASE_URL=postgres://postgres@postgres:5432/postgres` to the command that needs it |
-| `mongo` | MongoDB 8.0, a one-node replica set `rs0` | `MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0`, with no database: each app names its own, `<lane>_<app>_<env>`, from `LANE=workbench` (Flatcar: `workbench_flatcar_development`) |
+| `mongo` | MongoDB 8.0, a one-node replica set `rs0` | `MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0`, with no database. Flatcar reads its database from the URI, so name one on the command: `MONGODB_URI="mongodb://mongo:27017/flatcar_development?replicaSet=rs0" bin/rails server`. Its tests use `MONGODB_HOST=mongo:27017` and `LANE=workbench`, and need nothing set |
 
 `mongod` 8.0 is also in every image, for suites that start a server of their own,
 like [spinel-mongo](https://github.com/baron-hines/spinel-mongo)'s live tests. It
