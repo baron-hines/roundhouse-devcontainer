@@ -28,9 +28,12 @@ services:
       PGHOST: postgres
       PGUSER: postgres
       MONGO_HOST: mongo
-      # No database in the URI: each app names its own. Ours make it
-      # <lane>_<app>_<env> from LANE (Flatcar: workbench_flatcar_development).
+      # No database in the URI, as each app has its own. An app that reads the
+      # database from it, as Flatcar does, needs one put in on the command:
+      #   MONGODB_URI="mongodb://mongo:27017/flatcar_development?replicaSet=rs0" bin/rails s
       MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      # What Flatcar's tests connect to. They name the database from LANE.
+      MONGODB_HOST: mongo:27017
       LANE: workbench
     volumes:
       - workspace:/workspace
